@@ -13,6 +13,66 @@ use hulotte_core::owly::{OwlyBackend, OwlyConfig};
 
 const GROUP: &str = "hulotte";
 
+/// Theme variant for the application.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub enum Theme {
+    /// Follow the system GTK theme (default).
+    #[default]
+    System,
+    /// Force light variant.
+    Light,
+    /// Force dark variant.
+    Dark,
+}
+
+impl Theme {
+    /// Returns the corresponding `adw::ColorScheme` for the style manager.
+    pub fn color_scheme(self) -> adw::ColorScheme {
+        match self {
+            Theme::System => adw::ColorScheme::Default,
+            Theme::Light => adw::ColorScheme::ForceLight,
+            Theme::Dark => adw::ColorScheme::ForceDark,
+        }
+    }
+
+    /// Human-readable label for the UI.
+    pub fn label(self) -> &'static str {
+        match self {
+            Theme::System => "Système",
+            Theme::Light => "Clair",
+            Theme::Dark => "Sombre",
+        }
+    }
+
+    /// All variants for combo box.
+    pub fn all() -> [Theme; 3] {
+        [Theme::System, Theme::Light, Theme::Dark]
+    }
+}
+
+impl std::str::FromStr for Theme {
+    type Err = ();
+
+    fn from_str(s: &str) -> Result<Self, Self::Err> {
+        match s {
+            "system" => Ok(Theme::System),
+            "light" => Ok(Theme::Light),
+            "dark" => Ok(Theme::Dark),
+            _ => Err(()),
+        }
+    }
+}
+
+impl std::fmt::Display for Theme {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self {
+            Theme::System => write!(f, "system"),
+            Theme::Light => write!(f, "light"),
+            Theme::Dark => write!(f, "dark"),
+        }
+    }
+}
+
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Settings {
     /// The name other devices show for this one.
@@ -26,6 +86,8 @@ pub struct Settings {
     /// Preferences, `airdrop-simulation=true` in settings.ini or
     /// HULOTTE_SIMULATION=1 turn it on.
     pub airdrop_simulation: bool,
+    /// Application theme variant.
+    pub theme: Theme,
 }
 
 impl Default for Settings {
@@ -38,6 +100,7 @@ impl Default for Settings {
             localsend_port: 53317,
             airdrop: true,
             airdrop_simulation: std::env::var_os("HULOTTE_SIMULATION").is_some_and(|v| v == "1"),
+            theme: Theme::default(),
         }
     }
 }
@@ -91,6 +154,11 @@ impl Settings {
         if let Ok(true) = file.boolean(GROUP, "airdrop-simulation") {
             settings.airdrop_simulation = true;
         }
+        if let Ok(theme_str) = file.string(GROUP, "theme")
+            && let Ok(theme) = theme_str.parse()
+        {
+            settings.theme = theme;
+        }
         settings
     }
 
@@ -101,6 +169,7 @@ impl Settings {
         file.set_boolean(GROUP, "localsend", self.localsend);
         file.set_integer(GROUP, "localsend-port", i32::from(self.localsend_port));
         file.set_boolean(GROUP, "airdrop", self.airdrop);
+        file.set_string(GROUP, "theme", &self.theme.to_string());
         std::fs::create_dir_all(config_dir())
             .map_err(|err| glib::Error::new(glib::FileError::Failed, &err.to_string()))?;
         file.save_to_file(path())
@@ -155,5 +224,10 @@ impl Settings {
         } else {
             on.join(" · ")
         }
+    }
+
+    /// Applies the theme to the application's style manager.
+    pub fn apply_theme(&self) {
+        adw::StyleManager::default().set_color_scheme(self.theme.color_scheme());
     }
 }

@@ -14,7 +14,7 @@ use hulotte_core::{
     Command, Event, Handle, IncomingRequest, Peer, PeerId, RadioState, Transport, format_size,
 };
 
-use crate::settings::Settings;
+use crate::settings::{Settings, Theme};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 enum TransferKey {
@@ -64,6 +64,8 @@ pub struct Ui {
 impl Ui {
     pub fn new(app: &adw::Application) -> Rc<Self> {
         let settings = Settings::load();
+        // Apply theme early, before window creation
+        settings.apply_theme();
         let backend = settings
             .start_backends()
             .expect("start the backend threads");
@@ -497,6 +499,21 @@ impl Ui {
         general.add(&folder);
         page.add(&general);
 
+        // Theme selection
+        let appearance = adw::PreferencesGroup::builder()
+            .title("Apparence")
+            .build();
+        let theme_labels: Vec<&str> = Theme::all().iter().map(|t| t.label()).collect();
+        let theme_model = gtk::StringList::new(&theme_labels);
+        let theme_row = adw::ComboRow::builder()
+            .title("Thème")
+            .subtitle("Choisir la variante de couleur de l'application")
+            .model(&theme_model)
+            .selected(Theme::all().iter().position(|t| *t == current.theme).unwrap_or(0) as u32)
+            .build();
+        appearance.add(&theme_row);
+        page.add(&appearance);
+
         let localsend = adw::PreferencesGroup::builder()
             .title("LocalSend")
             .description(
@@ -605,6 +622,7 @@ impl Ui {
         dialog.connect_closed(move |_| {
             let Some(ui) = ui.upgrade() else { return };
             let alias = alias.text().trim().to_string();
+            let theme = Theme::all()[theme_row.selected() as usize];
             let new = Settings {
                 alias: if alias.is_empty() {
                     current.alias.clone()
@@ -616,6 +634,7 @@ impl Ui {
                 localsend_port: port.value() as u16,
                 airdrop: airdrop_on.is_active(),
                 airdrop_simulation: current.airdrop_simulation,
+                theme,
             };
             if new == current {
                 return;
@@ -623,6 +642,7 @@ impl Ui {
             if let Err(err) = new.save() {
                 ui.toast(&format!("Préférences non enregistrées : {err}"));
             }
+            new.apply_theme();
             *ui.settings.borrow_mut() = new;
             ui.restart_backends();
         });
